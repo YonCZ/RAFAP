@@ -1,17 +1,5 @@
-// Bridge-side design outline — the "understanding" view over stored frames.
-//
-// get_file/get_nodes return REST-shaped JSON: faithful, but enormous, and
-// a depth-limited pull silently prunes children (agents then misread
-// pruned frames as "empty"). get_outline is the cheap alternative: one
-// indented text tree per frame with every node's id/name/type/size,
-// auto-layout summary, child counts, and the FULL text content of TEXT
-// nodes — and none of the paints/fills/effects JSON that makes the REST
-// payloads 10-100x larger. One call = whole-design comprehension.
-
 export interface OutlineOptions {
-  /** Per-frame node cap — the outline stops and says so. Default 400. */
   maxNodes?: number;
-  /** TEXT characters truncation length. Default 80. */
   maxTextChars?: number;
 }
 
@@ -44,16 +32,10 @@ interface WalkNode {
   visible?: boolean;
 }
 
-/** Collapse all whitespace runs to single spaces (newlines in TEXT
- *  characters would break the one-line-per-node format). */
 function oneLine(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
-/** Rotation token: `rot 90` / `rot -22.5` — the RAW Figma value,
- *  degrees, non-zero only. Figma's sign is positive COUNTER-clockwise
- *  (opposite of CSS rotate()) — the flex digest carries the corrected
- *  CSS transform; copy that one, not this token. */
 function rotToken(n: WalkNode): string {
   if (typeof n.rotation !== "number" || n.rotation === 0) return "";
   return `rot ${Math.round(n.rotation * 10) / 10}`;
@@ -65,12 +47,6 @@ function size(n: WalkNode): string {
   return `${Math.round(b.width)}x${Math.round(b.height)}`;
 }
 
-/** Auto-layout one-liner: `auto:H gap 12 pad T24 R8 size V:fixed H:fill
- *  align main:center cross:baseline` — non-zero paddings only; sizing and
- *  alignment shown when they differ from the plain FIXED/MIN defaults
- *  (hug/fill and centered/space-between are layout intent — see
- *  lib/flex-layout.ts for the full CSS translation). Omitted entirely
- *  for absolutely-positioned nodes. */
 function layoutSummary(n: WalkNode): string {
   const parts: string[] = [];
   const vertical = n.layoutMode === "VERTICAL";
@@ -85,7 +61,6 @@ function layoutSummary(n: WalkNode): string {
   if (n.paddingBottom) pad.push(`B${Math.round(n.paddingBottom)}`);
   if (n.paddingLeft) pad.push(`L${Math.round(n.paddingLeft)}`);
   if (pad.length) parts.push(`pad ${pad.join(" ")}`);
-  // sizing semantics (both schema generations; FIXED default stays implicit)
   const hIsPrimary = n.layoutMode === "HORIZONTAL";
   const sizing = (axis: "horizontal" | "vertical"): string => {
     const modern = axis === "horizontal" ? n.layoutSizingHorizontal : n.layoutSizingVertical;
@@ -111,13 +86,6 @@ function layoutSummary(n: WalkNode): string {
   return parts.join(" ");
 }
 
-/**
- * Build the outline for one or more stored frames: one indented text tree
- * per frame, blank line between frames. Nodes are never pruned by depth —
- * that is the whole point — but each frame is capped at `maxNodes` nodes
- * (the outline says so when it happens; narrow with frameIds or switch to
- * get_nodes for the pruned detail).
- */
 export function buildOutline(frames: OutlinableFrame[], opts: OutlineOptions = {}): string {
   const maxNodes = Math.max(1, Math.min(opts.maxNodes ?? 400, 2000));
   const maxText = Math.max(8, Math.min(opts.maxTextChars ?? 80, 400));
@@ -166,8 +134,6 @@ export function buildOutline(frames: OutlinableFrame[], opts: OutlineOptions = {
       }
     };
 
-    // The document root's id/name/type/size live in the header line — walk
-    // only its children so nothing is printed twice.
     const root = frame.document as WalkNode;
     if (root && Array.isArray(root.children)) walk(root.children, 0);
 

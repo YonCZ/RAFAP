@@ -1,16 +1,3 @@
-// Round 11 — vision-driven frame renaming.
-//
-// Frame names are the cheapest, highest-signal context a non-multimodal
-// agent gets from a design ("Frame 336" carries no intent; "Top Nav" is a
-// component contract). This module renames lazy default names using a
-// vision LLM: render the selected frame, send the PNG plus the layer
-// facts the store already knows (type, size, text content inside), get
-// descriptive names back.
-//
-// Security: the API key is resolved from env vars or the user's OpenCode
-// config and NEVER logged, returned, or committed. It stays server-side
-// in the bridge process.
-
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,21 +6,9 @@ export interface VisionConfig {
   baseUrl: string;
   model: string;
   apiKey: string;
-  /** Where the config came from — safe to log (no secrets). */
   source: string;
 }
 
-/**
- * Resolve the vision LLM endpoint. Priority:
- *  1. env: VISION_BASE_URL + VISION_MODEL + VISION_API_KEY (any
- *     OpenAI-compatible endpoint)
- *  2. the user's OpenCode provider config (~/.config/opencode/opencode.json):
- *     first provider with a baseURL+apiKey, preferring a Gemma-family model
- *     (empirically the most JSON-compliant and accurate at naming — see
- *     Round 11 comparison), then Qwen, then any vision-likely family
- *     (vl/vision/glm), then the first model.
- * Returns null when nothing usable is configured.
- */
 export function resolveVisionConfig(
   env: Record<string, string | undefined> = process.env,
   readConfigFile: (p: string) => string | null = defaultReadConfigFile,
@@ -73,7 +48,6 @@ function defaultReadConfigFile(p: string): string | null {
   }
 }
 
-/** Figma's lazy default names: "Frame 336", "Group 5", "Component 1"… */
 export function isLazyName(name: unknown): boolean {
   return (
     typeof name === "string" &&
@@ -81,7 +55,6 @@ export function isLazyName(name: unknown): boolean {
   );
 }
 
-/** Node types worth renaming — structural containers an agent reasons about. */
 const RENAMEABLE_TYPES = new Set([
   "FRAME",
   "GROUP",
@@ -97,7 +70,6 @@ export interface RenameTarget {
   type: string;
   width: number;
   height: number;
-  /** Up to 6 text snippets inside the subtree (the intent signal). */
   textInside: string[];
 }
 
@@ -128,12 +100,6 @@ function collectText(node: WalkNode, out: string[], budget: number): void {
   }
 }
 
-/**
- * Collect rename candidates from a design subtree (the selection): every
- * node with a lazy default name and a structural type — the root itself
- * included only if its own name is lazy. Deliberately-named nodes are
- * never touched.
- */
 export function collectRenameTargets(document: unknown): RenameTarget[] {
   const targets: RenameTarget[] = [];
   const visit = (node: unknown): void => {
@@ -159,28 +125,16 @@ export function collectRenameTargets(document: unknown): RenameTarget[] {
   return targets;
 }
 
-/**
- * Smart render scale for vision endpoints: they reject images below
- * ~512px, so small frames are upscaled (max 4×). Large frames are fine
- * at 1×.
- */
 export function computeRenderScale(width: number, height: number): number {
   const minDim = Math.min(Number(width) || 0, Number(height) || 0) || 512;
   return Math.max(1, Math.min(4, Math.ceil(512 / minDim)));
 }
 
-/** Clean a model-suggested name; empty result means "reject". */
 export function sanitizeName(s: unknown): string {
   if (typeof s !== "string") return "";
   return s.replace(/\s+/g, " ").trim().replace(/^["'\u201c]+|["'\u201d]+$/g, "").slice(0, 48).trim();
 }
 
-/**
- * Round 13 — turn dry-run suggestions into an apply-ready rename list:
- * keep only entries with a usable suggested name. Shared by the
- * apply_frame_names MCP tool and the one-click panel button
- * (POST /api/rename/selected) so both paths filter identically.
- */
 export function suggestionsToRenames(
   suggestions: Array<{ id: unknown; suggestedName: unknown }>,
 ): Array<{ id: string; name: string }> {
@@ -193,7 +147,6 @@ export function suggestionsToRenames(
   return renames;
 }
 
-/** Pull the first JSON object out of a model reply (handles prose + fences). */
 export function extractJson(text: string): Record<string, unknown> | null {
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   const candidates = [fence?.[1], text];
@@ -205,19 +158,11 @@ export function extractJson(text: string): Record<string, unknown> | null {
     try {
       const parsed = JSON.parse(c.slice(start, end + 1));
       if (parsed && typeof parsed === "object") return parsed as Record<string, unknown>;
-    } catch {
-      // try next candidate
-    }
+    } catch {}
   }
   return null;
 }
 
-/**
- * Round 13 — salvage complete "id": "name" pairs from a truncated reply.
- * A reply cut off by max_tokens fails JSON.parse but usually contains
- * many usable entries; recover them instead of discarding the whole
- * batch. Only ids we asked about are kept, names sanitized.
- */
 export function salvagePairs(
   text: string,
   knownIds: Set<string>,
@@ -234,27 +179,15 @@ export function salvagePairs(
   return out;
 }
 
-/**
- * Max targets per vision call. Larger batches make the model's JSON
- * reply exceed max_tokens and truncate mid-object (Round 13 field
- * report: a 131-target frame returned perfectly good names that cut
- * off at the token limit). The same image is resent per chunk, so a
- * 131-target frame costs 4 calls instead of 1 — reliability first.
- */
 export const MAX_TARGETS_PER_VISION_CALL = 40;
 
-/** Append one JSONL line to the vision-rename log; never throws and
- *  never receives the API key — call sites pass safe fields only. */
 export function appendVisionLog(logPath: string, event: Record<string, unknown>): void {
   try {
     fs.mkdirSync(path.dirname(logPath), { recursive: true });
     fs.appendFileSync(logPath, JSON.stringify({ ts: new Date().toISOString(), ...event }) + "\n");
-  } catch {
-    // logging must never break the rename flow
-  }
+  } catch {}
 }
 
-/** HTTP error carrying the status, so retries can skip auth errors. */
 class VisionHttpError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
@@ -276,14 +209,6 @@ function filterKnownNames(
   return out;
 }
 
-/**
- * Ask the vision model to name the targets, given the rendered frame PNG
- * (base64, no data: prefix) — returns id → name, sanitized and filtered
- * to known target ids. Batches larger than MAX_TARGETS_PER_VISION_CALL
- * are split into chunks (same image resent); each chunk retries once on
- * a no-JSON reply or a 429/5xx, and a truncated reply is salvaged for
- * its complete pairs. Throws with the endpoint's message on HTTP error.
- */
 export async function suggestNames(
   cfg: VisionConfig,
   imageBase64: string,
@@ -368,8 +293,6 @@ async function suggestNamesForChunk(
       }
       const data: any = await res.json();
       const message = data?.choices?.[0]?.message ?? {};
-      // Empty-string content is NOT nullish — check reasoning_content too
-      // (some endpoints reply reasoning-only with content: "").
       const content: string = typeof message.content === "string" ? message.content : "";
       const reasoning: string = typeof message.reasoning_content === "string" ? message.reasoning_content : "";
       const parsed = extractJson(content) ?? extractJson(reasoning);
@@ -387,18 +310,17 @@ async function suggestNamesForChunk(
       });
       if (Object.keys(names).length > 0) return names;
       if (parsed && Object.keys(names).length === 0) {
-        // usable JSON, but nothing survived filtering — nothing to retry
         return names;
       }
       lastError = new Error(`vision model returned no JSON object (${(content || reasoning).slice(0, 200)})`);
     } catch (e) {
-      // Auth/bad-request errors will not get better with a retry.
       if (e instanceof VisionHttpError && e.status !== 429 && e.status < 500) {
         logEvent({ attempt, ok: false, httpStatus: e.status, error: e.message.slice(0, 300), durationMs: Date.now() - t0 });
         throw e;
       }
-      lastError = e as Error;
-      logEvent({ attempt, ok: false, error: (e as Error).message.slice(0, 300), durationMs: Date.now() - t0 });
+      const message = e instanceof Error ? e.message : String(e);
+      lastError = e instanceof Error ? e : new Error(message);
+      logEvent({ attempt, ok: false, error: message.slice(0, 300), durationMs: Date.now() - t0 });
     }
   }
   throw lastError ?? new Error("vision model failed");

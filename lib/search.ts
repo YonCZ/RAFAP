@@ -1,30 +1,17 @@
-// Bridge-side node search — REST has no equivalent (the /v1/files endpoints
-// return whole subtrees with no query surface), so this is the differentiator
-// tool: a lightweight index over the stored frames, matched by node name,
-// TEXT content, or node type.
-
 export interface SearchHit {
   id: string;
   name: string;
   type: string;
-  /** The top-level frame (stored subtree) the node lives in. */
   frameId: string;
   frameName: string;
   fileKey?: string;
-  /** What criterion matched — "name"/"text" for query hits, "type" for
-   *  type-only filters. */
   matchedOn?: "name" | "text" | "type";
-  /** TEXT characters preview (≤60 chars + ellipsis). */
   characters?: string;
 }
 
 export interface SearchOptions {
-  /** Case-insensitive substring matched against node name (all types) and
-   *  characters (TEXT nodes). */
   query?: string;
-  /** Exact node type, case-insensitive ("frame" ≡ "FRAME"). */
   type?: string;
-  /** Match cap — default 50 (the index walks whole documents). */
   limit?: number;
 }
 
@@ -54,12 +41,22 @@ function walk(node: unknown, out: WalkableNode[]): void {
   if (Array.isArray(n.children)) walk(n.children, out);
 }
 
-/**
- * Search stored frames by name, text content, and/or node type.
- * When both `query` and `type` are given they AND. Returns hits capped at
- * `limit`, deepest-last (document order). Throws when neither criterion is
- * given — an unconstrained "search" would just be a node dump.
- */
+const nodeIndex = new WeakMap<object, WalkableNode[]>();
+
+function indexedNodes(document: unknown): WalkableNode[] {
+  if (!document || typeof document !== "object") {
+    const nodes: WalkableNode[] = [];
+    walk(document, nodes);
+    return nodes;
+  }
+  const cached = nodeIndex.get(document);
+  if (cached) return cached;
+  const nodes: WalkableNode[] = [];
+  walk(document, nodes);
+  nodeIndex.set(document, nodes);
+  return nodes;
+}
+
 export function searchNodes(frames: SearchableFrame[], opts: SearchOptions = {}): SearchHit[] {
   const query = typeof opts.query === "string" ? opts.query.trim() : "";
   const type = typeof opts.type === "string" ? opts.type.trim().toUpperCase() : "";
@@ -71,9 +68,7 @@ export function searchNodes(frames: SearchableFrame[], opts: SearchOptions = {})
   const hits: SearchHit[] = [];
 
   for (const frame of frames) {
-    const nodes: WalkableNode[] = [];
-    walk(frame.document, nodes);
-    for (const n of nodes) {
+    for (const n of indexedNodes(frame.document)) {
       if (hits.length >= limit) return hits;
       if (typeof n.id !== "string" || typeof n.type !== "string") continue;
       if (type && n.type.toUpperCase() !== type) continue;

@@ -100,7 +100,7 @@ The plugin long-polls the bridge on `127.0.0.1:3002`. REST clients and MCP agent
 
 Data flow for a build: you select frames and say "build this". The agent calls `prepare_build`. The bridge sends selection commands to every open Figma window, merges the answers, and returns the outline plus flex layout. The agent pulls detail with `get_nodes` and `get_images`, then builds in your stack.
 
-RAFAP matches the Figma REST API at 98.9% byte and 99.2% semantic parity on real files, measured with `tools/golden-diff.ts`. Line heights are reconstructed exactly for known font families. `POST /api/dev/probe-fonts` handles unknown families. Details are in `report.md` and `docs/rest-parity-deviations.md`.
+RAFAP matches the Figma REST API at 98.9% byte and 99.2% semantic parity on real files. Line heights are reconstructed exactly for known font families.
 
 RAFAP is token-free. The optional `FIGMA_TOKEN` exists only for byte-exact remote-library style IDs.
 
@@ -118,7 +118,6 @@ npm run check           # tsc for bridge + plugin, CI runs this on every push
 npm test                # vitest unit tests
 npm run build:plugin    # bundle the plugin
 npm run plugin:reload   # reopen the plugin in Figma, macOS
-npx tsx tools/golden-diff.ts --mode scorecard   # parity scorecard after touching mapping code
 ```
 
 MIT licensed. See `LICENSE`.

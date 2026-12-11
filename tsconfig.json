@@ -10,5 +10,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["bridge-server.ts", "lib/**/*.ts", "tools/**/*.ts", "tests/**/*.ts"]
+  "include": ["bridge-server.ts", "server/**/*.ts", "lib/**/*.ts", "tests/**/*.ts"]
 }

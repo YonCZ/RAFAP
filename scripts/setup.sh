@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# RAFAP one-command setup: install, typecheck, build the Figma plugin, and
-# print exactly what to do next. Safe to re-run (idempotent).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -9,9 +9,10 @@
     "setup": "bash scripts/setup.sh",
     "plugin:reload": "bash scripts/restart-plugin.sh",
     "check": "tsc -p tsconfig.json && tsc -p plugin/tsconfig.json",
+    "check:boundaries": "tsx scripts/check-boundaries.ts",
+    "verify": "npm run check && npm run check:boundaries && npm run build:plugin && vitest run --reporter=dot",
     "build:plugin": "esbuild plugin/code.ts --bundle --format=iife --outfile=plugin/code.js",
     "test": "vitest run",
-    "golden-diff": "tsx tools/golden-diff.ts",
     "publish": "npm run build:plugin && echo 'built plugin/code.js. Reopen the plugin in Figma with npm run plugin:reload.'"
   },
   "dependencies": {
